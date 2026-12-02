@@ -22,6 +22,40 @@ function parseLine(l,x0){
     else if(dx<=150&&!(/^\d$/.test(s)&&dx<30))left.push(s)});
   return {text:text,left:left.join(' ').replace(/\s+/g,' ').trim(),parc:parc,money:money};
 }
+
+/* ---------- leitor genérico (Nubank, Banco do Brasil e formatos parecidos) ---------- */
+var MES3={JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+var MESRE='JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ';
+var GM=/([−–-])?\s*R\$\s*(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})(?!\d)|([−–-])?\s*(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})(?!\d)/g;
+function moneyList(t){var out=[],m;GM.lastIndex=0;while((m=GM.exec(t))){var neg=!!(m[1]||m[4]),v=m[2]?(m[2].replace(/\./g,'')+'.'+m[3]):(m[5].replace(/\./g,'')+'.'+m[6]);out.push({neg:neg,v:parseFloat(v),idx:m.index,len:m[0].length,rs:!!m[2]})}return out}
+function pad2(n){return (n<10?'0':'')+n}
+function parseGenerico(pages){
+  var txt=[];
+  pages.forEach(function(pg){lines(pg.items,0,pg.width+1).forEach(function(l){var t=l.its.map(function(i){return i.str.trim()}).join(' ').replace(/R\s+\$/g,'R$').replace(/\s+/g,' ').trim();if(t)txt.push(t)})});
+  var all=txt.join('\n'),itens=[];
+  txt.forEach(function(t){
+    var data=null,rest=null,m;
+    if((m=t.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+(.*)$/))&&+m[1]<=31&&+m[2]<=12){data=m[1]+'/'+m[2];rest=m[4]}
+    else if((m=t.match(new RegExp('^(\\d{1,2})\\s+('+MESRE+')\\.?\\s+(.*)$','i')))){data=pad2(+m[1])+'/'+pad2(MES3[m[2].toUpperCase()]);rest=m[3]}
+    if(!data)return;
+    var mon=moneyList(rest);if(!mon.length)return;
+    var last=mon[mon.length-1];
+    if(!last.rs&&!mon.some(function(x){return x.rs})&&mon.length>2)last=mon[0];
+    var d=rest;mon.slice().reverse().forEach(function(x){d=d.slice(0,x.idx)+' '+d.slice(x.idx+x.len)});
+    d=d.replace(/[•*·]{2,}\s*\d{4}/g,' ').replace(/\bfinal\s+\d{4}\b/ig,' ');
+    var parc=null,pm=d.match(/parcela\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i)||d.match(/\((\d{1,2})\s*\/\s*(\d{1,2})\)/)||d.match(/\s(\d{1,2})\s*\/\s*(\d{1,2})\s*$/);
+    if(pm&&+pm[1]>=1&&+pm[1]<=+pm[2]&&+pm[2]>=2){parc={k:+pm[1],n:+pm[2]};d=d.replace(pm[0],' ')}
+    d=d.replace(/\s+[-–]\s*$/,'').replace(/\s+/g,' ').replace(/^[-–\s]+|[-–\s]+$/g,'').trim();
+    if((d.match(/[A-Za-zÀ-ú]/g)||[]).length<2)return;
+    if(/^pagamento/i.test(d)||/^(saldo|total)/i.test(d))return;
+    itens.push({data:data,desc:d,valor:last.neg?-last.v:last.v,parc:parc,secao:'generico'});
+  });
+  var banco=/Nu Pagamentos|Nubank/i.test(all)?'Nubank':/Banco do Brasil|bb\.com\.br/i.test(all)?'Banco do Brasil':/Santander/i.test(all)?'Santander':null;
+  var total=null,tm=all.match(/(?:Total a pagar|Total da fatura|Valor total da fatura|Saldo desta fatura|no valor de)\s*:?\s*R?\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);if(tm)total=num(tm[1]);
+  var mes=null,pv=all.match(new RegExp('(\\d{1,2})\\s+('+MESRE+')\\s+a\\s+(\\d{1,2})\\s+('+MESRE+')','i')),venc=all.match(new RegExp('(?:vencimento|FATURA)\\D{0,20}(\\d{1,2})\\s+('+MESRE+')\\s+(20\\d{2})','i'));
+  if(pv&&venc){var fd=+pv[3],fm=MES3[pv[4].toUpperCase()],vm=MES3[venc[2].toUpperCase()],y=+venc[3];if(fm>vm+1)y--;if(fd<=1){fm--;if(fm<1){fm=12;y--}}mes=y+'-'+pad2(fm)}
+  return {mes:mes,itens:itens,estruturada:itens.length>0,banco:banco,totalFatura:total};
+}
 function parsePages(pages){
   var itens=[],mes=null,fullText='',structured=false,lastDate=null,all=[];
   pages.forEach(function(pg){
@@ -47,7 +81,11 @@ function parsePages(pages){
   itens=itens.filter(function(it){return it.valor!==0&&!/^PAGAMENTO( DE FATURA)?/i.test(it.desc)});
   var r=fullText.match(/Esta Fatura\s+(\d{2})\/(\d{2})\/(\d{2})\s+a\s+(\d{2})\/(\d{2})\/(\d{2})/);
   if(r)mes='20'+r[6]+'-'+r[5];
-  return {mes:mes,itens:itens,estruturada:structured};
+  var res={mes:mes,itens:itens,estruturada:structured};
+  var tt=fullText.match(/(?:Saldo Desta Fatura|Total a Pagar)\s*R?\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})/i);if(tt)res.totalFatura=num(tt[1]);
+  if(/Santander/i.test(fullText))res.banco='Santander';
+  if(!structured||!itens.length){var g=parseGenerico(pages);if(g.itens.length||!itens.length){if(!g.mes)g.mes=mes;return g}}
+  return res;
 }
 async function parse(pdfjsLib,data){
   var doc=await pdfjsLib.getDocument({data:data}).promise,pages=[];
@@ -55,7 +93,7 @@ async function parse(pdfjsLib,data){
     var p=await doc.getPage(n),v=p.getViewport({scale:1}),t=await p.getTextContent();
     pages.push({width:v.width,items:t.items.map(function(i){return {str:i.str,x:i.transform[4],y:i.transform[5]}})});
   }
-  return parsePages(pages);
+  var res=parsePages(pages);res.semTexto=pages.reduce(function(n,p){return n+p.items.filter(function(i){return i.str.trim()}).length},0)<20;return res;
 }
 
 /* ---------- extrato de conta (PDF) ---------- */

@@ -127,7 +127,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 <script>
 (function(){
 var MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
-var ORIG=['Santander','Banco do Brasil','Pix e Débito'];
+var ORIG=['Santander','Banco do Brasil','Nubank','Pix e Débito'];
 var FIRST='2025-01',LAST='2027-12',KEY='meudinheiro:v1';
 var D=null, sel=(function(){var n=new Date(),m=n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2);return m<'2025-01'?'2025-01':m>'2027-12'?'2027-12':m})(), tab='gastos';
 var $=function(id){return document.getElementById(id)};
@@ -366,8 +366,8 @@ function carregaPdfjs(){
   return new Promise(function(ok,err){var s=document.createElement('script');s.src='pdf.min.js';s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';ok()};s.onerror=function(){err(new Error('pdfjs'))};document.head.appendChild(s)});
 }
 function montaFat(r,img){
-  var tot=r.total!=null?r.total:r.itens.filter(function(i){return i.valor>0}).reduce(function(s,i){return s+i.valor},0);
-  FAT={origem:ORIG[0],mes:r.mes||sel,estruturada:r.estruturada!==false,img:!!img,totalLido:tot,itens:r.itens.map(function(it){var s=sugere(it.desc);return {data:it.data,desc:img?it.desc:limpaDesc(it.desc),valor:it.valor,parc:it.parc,cat:s.cat,quem:s.quem,on:true,dup:false,conferir:!!img&&(it.conf<85||!it.data)}})};
+  var tot=r.total!=null?r.total:Math.round(r.itens.reduce(function(s,i){return s+i.valor},0)*100)/100;
+  FAT={totalFatura:r.totalFatura!=null?r.totalFatura:null,origem:(r.banco&&ORIG.indexOf(r.banco)>=0&&ORIG.indexOf(r.banco)<3)?r.banco:ORIG[0],mes:r.mes||sel,estruturada:r.estruturada!==false,img:!!img,totalLido:tot,itens:r.itens.map(function(it){var s=sugere(it.desc);return {data:it.data,desc:img?it.desc:limpaDesc(it.desc),valor:it.valor,parc:it.parc,cat:s.cat,quem:s.quem,on:true,dup:false,conferir:!!img&&(it.conf<85||!it.data)}})};
   mostraFatura();
 }
 function lerImagem(file){
@@ -396,7 +396,7 @@ function lerFatura(file){
   var fr=new FileReader();
   fr.onload=function(){
     carregaPdfjs().then(function(){return window.FaturaParser.parse(window.pdfjsLib,new Uint8Array(fr.result))}).then(function(r){
-      if(!r.itens.length){toast('Não encontrei gastos nesse PDF. Pode ser uma foto/scan ou um formato que o app ainda não conhece.');return}
+      if(!r.itens.length){erroBox('Não encontrei gastos nesse PDF',r.semTexto?'Esse PDF parece ser uma foto/scan (não tem texto para ler). Tire um print das telas da fatura e anexe como imagem.':'O PDF tem texto, mas não reconheci as linhas de compras (formato novo para o app). Me mande esse PDF para eu ensinar o app a ler.');return}
       montaFat(r,false);
     }).catch(function(){toast('Não consegui ler esse PDF.')});
   };
@@ -410,8 +410,8 @@ function mostraFatura(first){
   var novos=FAT.itens.filter(function(i){return i.on}).length,dups=FAT.itens.filter(function(i){return i.dup}).length;
   var tot=FAT.itens.filter(function(i){return i.on}).reduce(function(s,i){return s+i.valor},0);
   var h='<div class="overlay" id="ov"><div class="sheet" role="dialog" aria-modal="true" aria-label="Conferir fatura"><h2>Conferir fatura</h2>'+
-  '<div class="hint">Li '+FAT.itens.length+' linhas, somando <b>'+brl(FAT.totalLido)+'</b> (compare com o total da fatura).'+(FAT.img?' <b>Leitura de imagem pode errar:</b> confira valor por valor, principalmente os marcados “conferir”.':'')+' '+dups+' já estão lançadas neste mês e vêm desmarcadas. Confira, ajuste o que precisar e toque em adicionar.'+(FAT.estruturada?'':' <b>Atenção:</b> formato não reconhecido por completo, confira com cuidado.')+'</div>'+
-  '<div class="two"><div class="f"><label for="fOrig">Cartão</label><select id="fOrig">'+ORIG.slice(0,2).map(function(o){return '<option'+(o===FAT.origem?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div><div class="f"><label for="fMes">Mês em que entra</label><input id="fMes" type="month" value="'+FAT.mes+'"></div></div>';
+  '<div class="hint">Li '+FAT.itens.length+' linhas, somando <b>'+brl(FAT.totalLido)+'</b>'+(FAT.totalFatura!=null?(Math.abs(FAT.totalFatura-FAT.totalLido)<0.05?' — <b>bate com o total da fatura ('+brl(FAT.totalFatura)+')</b> ✓.':' — <b>atenção: o total da fatura é '+brl(FAT.totalFatura)+'</b>, não bate; confira se falta ou sobra alguma linha.'):' (compare com o total da fatura).')+(FAT.img?' <b>Leitura de imagem pode errar:</b> confira valor por valor, principalmente os marcados “conferir”.':'')+' '+dups+' já estão lançadas neste mês e vêm desmarcadas. Confira, ajuste o que precisar e toque em adicionar.'+(FAT.estruturada?'':' <b>Atenção:</b> formato não reconhecido por completo, confira com cuidado.')+'</div>'+
+  '<div class="two"><div class="f"><label for="fOrig">Cartão</label><select id="fOrig">'+ORIG.slice(0,3).map(function(o){return '<option'+(o===FAT.origem?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div><div class="f"><label for="fMes">Mês em que entra</label><input id="fMes" type="month" value="'+FAT.mes+'"></div></div>';
   h+='<div class="f"><label for="fTodos">Quem paga, em todas as marcadas</label><select id="fTodos"><option value="">Escolha para aplicar…</option><option value="eu">Só eu</option><option value="mae">Mãe paga</option><option value="pai">Pai paga</option><option value="pais">Só mãe e pai (metade cada)</option><option value="tres">Divido com mãe e pai e eu</option></select><span class="hint">Depois você ainda pode mudar linha por linha.</span></div>';
   FAT.itens.forEach(function(it,i){
     h+='<div class="box" style="padding:10px;gap:8px'+(it.dup?';opacity:.6':'')+'"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-fi="'+i+'" data-k="on"'+(it.on?' checked':'')+' style="width:22px;height:22px"> <span style="flex:1;overflow-wrap:anywhere">'+esc(it.data)+' · '+brl(it.valor)+(it.parc?' · parcela '+it.parc.k+' de '+it.parc.n:'')+'</span>'+(it.dup?'<span class="chip warn">já lançada</span>':'')+(it.conferir?'<span class="chip warn">conferir</span>':'')+'</label>'+
