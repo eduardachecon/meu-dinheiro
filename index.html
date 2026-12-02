@@ -128,7 +128,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 (function(){
 var MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 var ORIG=['Santander','Banco do Brasil','Nubank','Pix e Débito'];
-var FIRST='2025-01',LAST='2027-12',KEY='meudinheiro:v1';
+var FIRST='2025-01',LAST='2027-12',KEY='meudinheiro:v1',VERSAO='8 (2 dez 2026: extrato, Nubank, soma da fatura)';
 var D=null, sel=(function(){var n=new Date(),m=n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2);return m<'2025-01'?'2025-01':m>'2027-12'?'2027-12':m})(), tab='gastos';
 var $=function(id){return document.getElementById(id)};
 function idx(m){var p=m.split('-');return (+p[0])*12+(+p[1]-1)}
@@ -239,7 +239,7 @@ function viewPais(){
   return h;
 }
 function viewBackup(){
-  return '<div class="box"><h2>Backup dos seus dados</h2><p>Seus dados ficam guardados só neste celular. Se você apagar os dados do navegador ou trocar de aparelho, eles somem. Por isso, baixe um backup de vez em quando e guarde o arquivo no Google Drive, no e-mail ou no WhatsApp.</p>'+
+  return '<div class="hint">Versão do app: <b>'+VERSAO+'</b></div><div class="box"><h2>Backup dos seus dados</h2><p>Seus dados ficam guardados só neste celular. Se você apagar os dados do navegador ou trocar de aparelho, eles somem. Por isso, baixe um backup de vez em quando e guarde o arquivo no Google Drive, no e-mail ou no WhatsApp.</p>'+
   '<button class="btn primary" id="bExp">⬇ Baixar backup</button>'+
   '<p>Para voltar um backup (ou passar os dados para outro celular), escolha o arquivo. <b>Atenção:</b> isso substitui tudo o que está no app agora.</p>'+
   '<button class="btn" id="bImp">⬆ Restaurar de um arquivo</button>'+
@@ -396,6 +396,7 @@ function lerFatura(file){
   var fr=new FileReader();
   fr.onload=function(){
     carregaPdfjs().then(function(){return window.FaturaParser.parse(window.pdfjsLib,new Uint8Array(fr.result))}).then(function(r){
+      if(r.ehExtrato){toast('Isso é um extrato, abrindo como extrato…');lerExtrato(file);return}
       if(!r.itens.length){erroBox('Não encontrei gastos nesse PDF',r.semTexto?'Esse PDF parece ser uma foto/scan (não tem texto para ler). Tire um print das telas da fatura e anexe como imagem.':'O PDF tem texto, mas não reconheci as linhas de compras (formato novo para o app). Me mande esse PDF para eu ensinar o app a ler.');return}
       montaFat(r,false);
     }).catch(function(){toast('Não consegui ler esse PDF.')});

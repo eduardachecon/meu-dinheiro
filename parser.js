@@ -93,7 +93,7 @@ async function parse(pdfjsLib,data){
     var p=await doc.getPage(n),v=p.getViewport({scale:1}),t=await p.getTextContent();
     pages.push({width:v.width,items:t.items.map(function(i){return {str:i.str,x:i.transform[4],y:i.transform[5]}})});
   }
-  var res=parsePages(pages);res.semTexto=pages.reduce(function(n,p){return n+p.items.filter(function(i){return i.str.trim()}).length},0)<20;return res;
+  var res=parsePages(pages);res.ehExtrato=/EXTRATO DE CONTA|DETALHE DOS MOVIMENTOS/i.test(pages.map(function(p){return p.items.map(function(i){return i.str}).join(' ')}).join(' '));res.semTexto=pages.reduce(function(n,p){return n+p.items.filter(function(i){return i.str.trim()}).length},0)<20;return res;
 }
 
 /* ---------- extrato de conta (PDF) ---------- */
