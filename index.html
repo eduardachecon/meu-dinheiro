@@ -103,6 +103,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
     <button class="btn primary" id="addG">＋ Novo gasto</button>
     <button class="btn ghost" id="addE">＋ Nova entrada</button>
     <button class="btn ghost" id="addF">📄 Anexar fatura (PDF ou imagem)</button>
+    <button class="btn ghost" id="addX">🏦 Anexar extrato (PDF ou foto)</button>
   </div>
   <div class="tabs" role="tablist" aria-label="O que ver">
     <button role="tab" data-tab="gastos" aria-selected="true">Gastos do mês</button>
@@ -118,6 +119,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 <div id="modal"></div>
 <div id="toast" class="toast" hidden></div>
 <input type="file" id="pdf" accept="application/pdf,.pdf,image/*" hidden>
+<input type="file" id="ext" accept="application/pdf,.pdf,image/*" hidden>
 <input type="file" id="file" hidden>
 <script src="seed.js"></script>
 <script src="parser.js"></script>
@@ -373,7 +375,20 @@ function lerImagem(file){
   window.OcrFatura.ler(file,function(p){toast('Lendo a imagem… '+p+'%')}).then(function(r){
     if(!r.itens.length){toast('Não consegui ler gastos nessa imagem. Tente um print mais nítido e inteiro.');return}
     r.estruturada=true;montaFat(r,true);
-  }).catch(function(e){toast('Não consegui abrir essa imagem. Se for foto HEIC, tire um print da tela ou envie o PDF.')});
+  }).catch(function(e){erroImagem(e)});
+}
+function erroBox(tit,txt){
+  $('modal').innerHTML='<div class="overlay" id="ov"><div class="sheet" role="alertdialog" aria-modal="true"><h2>'+esc(tit)+'</h2><div style="white-space:pre-wrap">'+esc(txt)+'</div><div class="foot"><button class="btn primary" id="eOk">Entendi</button></div></div></div>';
+  $('eOk').onclick=closeModal;
+}
+function erroImagem(e){
+  var det='Detalhe técnico (se precisar me mandar): etapa “'+(e&&e.etapa||'?')+'” — '+((e&&e.message)||e);
+  var txt;
+  if(e&&e.codigo==='FALTA')txt='Faltam arquivos do leitor de imagem no site do app (“'+e.arquivo+'”). Isso acontece quando o envio para o GitHub não incluiu todos os arquivos. Envie de novo TODOS os arquivos do zip e espere alguns minutos.';
+  else if(e&&e.codigo==='REDE')txt='Sem internet para baixar o leitor de imagem (“'+e.arquivo+'”). Na primeira vez ele precisa baixar uns 9 MB; conecte no Wi‑Fi e tente de novo.';
+  else if(e&&e.etapa==='abrindo a imagem')txt='O aparelho não conseguiu abrir essa imagem. Se for foto em formato HEIC, tire um print da tela (vira PNG) ou envie o PDF.';
+  else txt='Não consegui ler o texto dessa imagem. Pode ter faltado memória (imagem muito grande) ou o leitor não carregou. Tente um print menor/mais nítido, ou use o PDF.';
+  erroBox('Não consegui ler a imagem',txt+'\n\n'+det);
 }
 function lerFatura(file){
   if(/^image\//.test(file.type)||/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name)){lerImagem(file);return}
@@ -425,12 +440,99 @@ function mostraFatura(first){
   };
 }
 
+/* ---------- anexar extrato (PDF ou foto) ---------- */
+var EXT=null;
+function meuNome(){try{return localStorage.getItem('meudinheiro:nome')||'Eduarda Rodrigues Checon'}catch(e){return 'Eduarda Rodrigues Checon'}}
+function normN(s){return semAcento(s).replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim()}
+function ehMeu(nome){var o=normN(meuNome()).split(' ').slice(0,2).join(' ');var n=normN(nome);return o.length>3&&n.indexOf(o)===0}
+function montaExt(rows,resumo,img){
+  var itens=rows.map(function(r){
+    var dm=(r.data||'').match(/^(\d{2})\/(\d{2})(?:\/(\d{4}))?$/),mes=sel,dataTxt=r.data||'';
+    if(dm){var y=dm[3]||r.ano||(+sel.slice(0,4));mes=y+'-'+dm[2];dataTxt=dm[1]+'/'+dm[2]+(dm[3]||r.ano?'/'+(dm[3]||r.ano):'')}
+    var desc=(r.nome||r.label||'').trim(),all=normN((r.label||'')+' '+(r.nome||'')),nota='',on=true;
+    var saida=r.valor<0;
+    if(/fatura|banco santander|cartao de credito/.test(all)){nota='pagamento da fatura do cartão';on=false}
+    else if((r.nome&&ehMeu(r.nome))||/transferir com conta/.test(all)){nota='transferência entre contas suas';on=false}
+    else if(/remuneracao|rendimento/.test(all)){nota='rendimento';on=false}
+    var sg=sugere(desc);
+    return {data:dataTxt,mes:mes,kind:saida?'saida':'entrada',desc:desc||'Sem descrição',label:r.label||'',valor:Math.abs(r.valor),cat:sg.cat,quem:saida?sg.quem:'eu',on:on,dup:false,nota:nota,conferir:!!img&&((r.conf!=null&&r.conf<85)||!r.data||r.sinal==='')};
+  });
+  EXT={itens:itens,rows:rows,resumo:resumo,img:!!img};
+  extDups();mostraExtrato();
+}
+function extDups(){
+  var uL=[],uE=[];
+  EXT.itens.forEach(function(it){
+    it.dup=false;
+    if(it.kind==='saida'){for(var i=0;i<D.lancamentos.length;i++){var l=D.lancamentos[i];if(l.origem==='Pix e Débito'&&active(l,it.mes)&&Math.abs(+l.valor-it.valor)<0.02&&uL.indexOf(l.id)<0){uL.push(l.id);it.dup=true;break}}}
+    else{for(var j=0;j<D.entradas.length;j++){var e=D.entradas[j];if(active(e,it.mes)&&Math.abs(+e.valor-it.valor)<0.02&&uE.indexOf(e.id)<0){uE.push(e.id);it.dup=true;break}}}
+    if(it.dup)it.on=false;
+  });
+}
+function lerExtrato(file){
+  if(/^image\//.test(file.type)||/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name)){
+    toast('Lendo a imagem… pode levar um minuto');
+    window.OcrFatura.ler(file,function(p){toast('Lendo a imagem… '+p+'%')}).then(function(r){
+      var rows=r.itens.map(function(i){var v=Math.abs(i.valor);var neg=i.sinal==='+'?false:true;return {data:i.data,ano:i.ano,label:i.desc,nome:'',valor:neg?-v:v,conf:i.conf,sinal:i.sinal}});
+      if(!rows.length){toast('Não consegui ler movimentos nessa imagem. Tente um print mais nítido e inteiro.');return}
+      montaExt(rows,null,true);
+    }).catch(function(e){erroImagem(e)});
+    return;
+  }
+  toast('Lendo o extrato…');
+  var fr=new FileReader();
+  fr.onload=function(){
+    carregaPdfjs().then(function(){return window.FaturaParser.parseExtrato(window.pdfjsLib,new Uint8Array(fr.result))}).then(function(r){
+      if(!r.itens.length){erroBox('Não encontrei movimentos','Não encontrei movimentos nesse PDF. Ele pode ser uma foto/scan (nesse caso anexe como imagem) ou de um banco com formato que o app ainda não conhece. Me mande um exemplo para eu ajustar.');return}
+      montaExt(r.itens,r.resumo,false);
+    }).catch(function(){erroBox('Não consegui ler esse PDF','O arquivo pode estar protegido por senha ou danificado.')});
+  };
+  fr.readAsArrayBuffer(file);
+}
+function quemValores(v,quem){var mae=0,pai=0;if(quem==='mae')mae=v;else if(quem==='pai')pai=v;else if(quem==='tres'){mae=Math.round(v/3*100)/100;pai=mae}else if(quem==='pais'){mae=Math.round(v/2*100)/100;pai=Math.round((v-mae)*100)/100}return {mae:mae,pai:pai}}
+var QUEM=[['eu','Só eu'],['mae','Mãe paga'],['pai','Pai paga'],['pais','Só mãe e pai (metade cada)'],['tres','Divido com mãe e pai e eu']];
+function mostraExtrato(){
+  var its=EXT.itens,tin=0,tout=0,nin=0,nout=0;
+  its.forEach(function(i){if(i.kind==='saida')tout+=i.valor;else tin+=i.valor;if(i.on){if(i.kind==='saida')nout++;else nin++}});
+  var cats=D.categorias,sel_='border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:42px';
+  var h='<div class="overlay" id="ov"><div class="sheet" role="dialog" aria-modal="true" aria-label="Conferir extrato"><h2>Conferir extrato</h2>'+
+  '<div class="hint">Li '+its.length+' movimentos: entrou <b>'+brl(tin)+'</b> e saiu <b>'+brl(tout)+'</b>'+(EXT.resumo?' (o extrato diz: entrou '+brl(EXT.resumo.entradas)+', saiu '+brl(EXT.resumo.saidas)+')':'')+'. '+(EXT.img?'<b>Leitura de imagem pode errar:</b> confira valor por valor, principalmente os marcados “conferir”. ':'')+'Já lançados, transferências suas e pagamento de fatura vêm desmarcados.</div>'+
+  '<div class="f"><label for="xNome">Seu nome no banco (para reconhecer transferências suas)</label><input id="xNome" value="'+esc(meuNome())+'" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;min-height:44px"></div>'+
+  '<div class="f"><label for="xTodos">Quem paga, em todos os gastos marcados</label><select id="xTodos" style="'+sel_+'"><option value="">Escolha para aplicar…</option>'+QUEM.map(function(q){return '<option value="'+q[0]+'">'+q[1]+'</option>'}).join('')+'</select></div>';
+  its.forEach(function(it,i){
+    h+='<div class="box" style="padding:10px;gap:8px'+(!it.on&&(it.dup||it.nota)?';opacity:.65':'')+'"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-xi="'+i+'" data-k="on"'+(it.on?' checked':'')+' style="width:22px;height:22px"> <span style="flex:1;overflow-wrap:anywhere">'+esc(it.data)+' · '+(it.kind==='saida'?'saiu ':'entrou ')+brl(it.valor)+'</span>'+(it.dup?'<span class="chip warn">já lançado</span>':'')+(it.nota?'<span class="chip warn">'+esc(it.nota)+'</span>':'')+(it.conferir?'<span class="chip warn">conferir</span>':'')+'</label>'+
+    (it.label&&it.label!==it.desc?'<div class="hint">'+esc(it.label)+'</div>':'')+
+    '<input data-xi="'+i+'" data-k="desc" value="'+esc(it.desc)+'" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:42px;width:100%">'+
+    '<div class="two"><select data-xi="'+i+'" data-k="kind" style="'+sel_+'"><option value="saida"'+(it.kind==='saida'?' selected':'')+'>Gasto (saiu)</option><option value="entrada"'+(it.kind==='entrada'?' selected':'')+'>Entrada (entrou)</option></select>'+
+    (it.kind==='saida'?'<select data-xi="'+i+'" data-k="cat" style="'+sel_+'">'+cats.map(function(c){return '<option'+(c===it.cat?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div><select data-xi="'+i+'" data-k="quem" style="'+sel_+'">'+QUEM.map(function(q){return '<option value="'+q[0]+'"'+(q[0]===it.quem?' selected':'')+'>'+q[1]+'</option>'}).join('')+'</select>':'<span></span></div>')+'</div>';
+  });
+  h+='<div class="foot"><button class="btn primary" id="xAdd"'+(nin+nout?'':' disabled')+'>Adicionar '+nout+' gastos e '+nin+' entradas</button><button class="btn" id="xCancel">Cancelar</button></div></div></div>';
+  var y=document.querySelector('#modal .sheet'),top=y?y.scrollTop:0;
+  $('modal').innerHTML=h;var y2=document.querySelector('#modal .sheet');if(y2)y2.scrollTop=top;
+  $('xCancel').onclick=function(){EXT=null;closeModal()};
+  $('xNome').onchange=function(){try{localStorage.setItem('meudinheiro:nome',this.value.trim())}catch(e){}montaExt(EXT.rows,EXT.resumo,EXT.img)};
+  $('xTodos').onchange=function(){var v=this.value;if(!v)return;EXT.itens.forEach(function(it){if(it.on&&it.kind==='saida')it.quem=v});mostraExtrato()};
+  $('ov').querySelectorAll('[data-xi]').forEach(function(el){el.addEventListener('change',function(){
+    var it=EXT.itens[+el.dataset.xi],k=el.dataset.k;it[k]=k==='on'?el.checked:el.value;
+    if(k==='kind'){extDups()}
+    if(k==='on'||k==='quem'||k==='kind')mostraExtrato()})});
+  $('xAdd').onclick=function(){
+    var base=Date.now(),L=[],E=[];
+    EXT.itens.forEach(function(it,i){if(!it.on)return;
+      if(it.kind==='saida'){var q=quemValores(it.valor,it.quem);L.push({id:'l'+(base+i).toString(36),mes:it.mes,origem:'Pix e Débito',desc:it.desc.trim()||'Gasto',cat:it.cat,valor:it.valor,n:1,mae:q.mae,pai:q.pai})}
+      else E.push({id:'e'+(base+i).toString(36),mes:it.mes,desc:it.desc.trim()||'Entrada',valor:it.valor,n:1})});
+    save(function(d){L.forEach(function(l){d.lancamentos.push(l)});E.forEach(function(e){d.entradas.push(e)})},L.length+' gastos e '+E.length+' entradas adicionados');EXT=null;
+  };
+}
+
 /* ---------- eventos ---------- */
 $('prev').onclick=function(){if(sel>FIRST){sel=fromIdx(idx(sel)-1);render()}};
 $('next').onclick=function(){if(sel<LAST){sel=fromIdx(idx(sel)+1);render()}};
 $('addG').onclick=function(){openGasto(null)};
 $('addE').onclick=function(){openEntrada(null)};
 $('addF').onclick=function(){$('pdf').click()};
+$('addX').onclick=function(){$('ext').click()};
+$('ext').addEventListener('change',function(){if(this.files[0])lerExtrato(this.files[0]);this.value=''});
 $('pdf').addEventListener('change',function(){if(this.files[0])lerFatura(this.files[0]);this.value=''});
 document.querySelector('.tabs').addEventListener('click',function(e){var b=e.target.closest('button');if(b){tab=b.dataset.tab;render()}});
 $('file').addEventListener('change',function(){if(this.files[0])importar(this.files[0]);this.value=''});

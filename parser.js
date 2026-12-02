@@ -57,6 +57,39 @@ async function parse(pdfjsLib,data){
   }
   return parsePages(pages);
 }
-var api={parse:parse,parsePages:parsePages};
+
+/* ---------- extrato de conta (PDF) ---------- */
+var EM=/-?\s?R\$\s?\d{1,3}(?:\.\d{3})*,\d{2}|-?\s?R\$\s?\d+,\d{2}/g;
+function emNum(t){var neg=/^-/.test(t.trim());var n=parseFloat(t.replace(/[^\d,]/g,'').replace(',','.'));return neg?-n:n}
+function parseExtratoPages(pages){
+  var txt=[];
+  pages.forEach(function(pg){lines(pg.items,0,pg.width+1).forEach(function(l){var t=l.its.map(function(i){return i.str.trim()}).join(' ').replace(/R\s+\$/g,'R$').replace(/\s+/g,' ').trim();if(t)txt.push(t)})});
+  var rows=[],prev=null,resumo=null;
+  var HEAD=/^(Data\s|DETALHE|EXTRATO|Ag[eê]ncia|Per[ií]odo|Nome:|Saldo inicial|(Segunda|Ter[cç]a|Quarta|Quinta|Sexta|S[aá]bado|Domingo),|\d+\/\d+$)/i;
+  for(var i=0;i<txt.length;i++){
+    var t=txt[i];
+    var four=t.match(EM);
+    if(!/^\d{2}\/\d{2}\/\d{4}/.test(t)&&four&&four.length===4&&/^R\$/.test(t)){resumo={entradas:emNum(four[1]),saidas:emNum(four[2])};prev=null;continue}
+    if(HEAD.test(t)){prev=null;continue}
+    var m=t.match(/^(\d{2}\/\d{2}\/\d{4})\s*(.*)$/);
+    if(m){
+      var mon=m[2].match(EM);if(!mon||!mon.length){continue}
+      var inline=m[2].replace(EM,' ').replace(/\s+/g,' ').trim(),label,nome='';
+      if(inline){label=inline}
+      else{label=prev||'';var nx=txt[i+1];if(nx&&!/^\d{2}\/\d{2}\/\d{4}/.test(nx)&&!HEAD.test(nx)&&!nx.match(EM)){nome=nx;i++}}
+      rows.push({data:m[1],label:label,nome:nome,valor:emNum(mon[0])});prev=null;
+    }else prev=t;
+  }
+  return {itens:rows,resumo:resumo};
+}
+async function parseExtrato(pdfjsLib,data){
+  var doc=await pdfjsLib.getDocument({data:data}).promise,pages=[];
+  for(var n=1;n<=doc.numPages;n++){
+    var p=await doc.getPage(n),v=p.getViewport({scale:1}),t=await p.getTextContent();
+    pages.push({width:v.width,items:t.items.map(function(i){return {str:i.str,x:i.transform[4],y:i.transform[5]}})});
+  }
+  return parseExtratoPages(pages);
+}
+var api={parse:parse,parsePages:parsePages,parseExtrato:parseExtrato,parseExtratoPages:parseExtratoPages};
 if(typeof module!=='undefined')module.exports=api;else root.FaturaParser=api;
 })(typeof window!=='undefined'?window:this);
