@@ -1,0 +1,1 @@
+window.SEED={"categorias": ["Energia", "Internet", "Garagem", "Mercado", "Lazer", "Saúde e farmácia", "Academia", "Roupas e acessórios", "Estudos", "Carro", "Gasolina", "Transporte", "Hand", "Presentes", "Viagem", "Outros", "Seguro"], "entradas": [], "historico": [], "lancamentos": [], "saldoInicial": 0};
