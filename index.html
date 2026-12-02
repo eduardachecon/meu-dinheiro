@@ -4,7 +4,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b7a75">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Meu Dinheiro">
+<meta name="apple-mobile-web-app-title" content="Meu Dinheiro"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
 <style>
 :root{--bg:#f4f6f8;--card:#ffffff;--fg:#14212b;--mut:#5d6b78;--line:#dde3e9;--accent:#0b7a75;--accent-fg:#ffffff;--accent-soft:#dff3f1;--good:#1a7f45;--good-soft:#dff3e6;--bad:#b42318;--bad-soft:#fde7e4;--warn-soft:#fff3d6;--shadow:0 1px 2px rgba(20,33,43,.06),0 4px 14px rgba(20,33,43,.05);--display:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -84,6 +84,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 @media (max-width:480px){.bar{grid-template-columns:100px 1fr auto}.two{grid-template-columns:1fr}.nums{gap:8px}.num{padding:12px 10px}}
 </style></head><body>
 <div class="wrap" id="app">
+  <div class="help" id="iosTip" hidden><b>Instalar no iPhone:</b> toque em <b>Compartilhar</b> (quadrado com seta, embaixo no Safari) e depois em <b>Adicionar à Tela de Início</b>. <button class="btn" id="iosOk" style="min-height:36px;padding:6px 12px;margin-top:8px">Entendi</button></div>
   <div class="top">
     <h1>Meu Dinheiro</h1>
     <div class="monthnav" role="group" aria-label="Escolher mês">
@@ -101,7 +102,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
   <div class="actions">
     <button class="btn primary" id="addG">＋ Novo gasto</button>
     <button class="btn ghost" id="addE">＋ Nova entrada</button>
-    <button class="btn ghost" id="addF">📄 Anexar fatura (PDF)</button>
+    <button class="btn ghost" id="addF">📄 Anexar fatura (PDF ou imagem)</button>
   </div>
   <div class="tabs" role="tablist" aria-label="O que ver">
     <button role="tab" data-tab="gastos" aria-selected="true">Gastos do mês</button>
@@ -116,10 +117,11 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 </div>
 <div id="modal"></div>
 <div id="toast" class="toast" hidden></div>
-<input type="file" id="pdf" accept="application/pdf,.pdf" hidden>
-<input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="pdf" accept="application/pdf,.pdf,image/*" hidden>
+<input type="file" id="file" hidden>
 <script src="seed.js"></script>
 <script src="parser.js"></script>
+<script src="ocr.js"></script>
 <script>
 (function(){
 var MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -274,7 +276,7 @@ function openGasto(item,pre){
   var isNew=!item;
   var x=item?JSON.parse(JSON.stringify(item)):{id:'l'+Date.now().toString(36),mes:sel,origem:'Santander',desc:'',cat:'Outros',valor:'',n:1,mae:0,pai:0};
   var quem='eu';
-  if(+x.mae>0&&+x.pai>0)quem=(Math.abs(x.mae-x.pai)<0.02&&Math.abs(mine(x)-x.mae)<0.02)?'tres':'custom';
+  if(+x.mae>0&&+x.pai>0)quem=(Math.abs(x.mae-x.pai)<0.02&&Math.abs(mine(x))<0.02)?'pais':(Math.abs(x.mae-x.pai)<0.02&&Math.abs(mine(x)-x.mae)<0.02)?'tres':'custom';
   else if(+x.mae>0)quem=(Math.abs(x.mae-x.valor)<0.01)?'mae':'custom';
   else if(+x.pai>0)quem=(Math.abs(x.pai-x.valor)<0.01)?'pai':'custom';
   if(isNew&&pre)quem=pre;
@@ -287,7 +289,7 @@ function openGasto(item,pre){
   '<div class="hint" id="gHint"></div>'+
   '<div class="two"><div class="f"><label for="gCat">Categoria</label><select id="gCat">'+cats.map(function(c){return '<option'+(c===x.cat?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div>'+
   '<div class="f"><label for="gMes">Mês da 1ª parcela</label><input id="gMes" type="month" value="'+esc(x.mes)+'" required></div></div>'+
-  '<div class="f"><span class="lb">Quem paga?</span><div class="seg" id="sQuem">'+[['eu','Só eu'],['mae','Mãe'],['pai','Pai'],['tres','Divido com mãe e pai'],['custom','Outro valor']].map(function(q){return '<button type="button" data-v="'+q[0]+'" aria-pressed="'+(q[0]===quem)+'">'+q[1]+'</button>'}).join('')+'</div></div>'+
+  '<div class="f"><span class="lb">Quem paga?</span><div class="seg" id="sQuem">'+[['eu','Só eu'],['mae','Mãe'],['pai','Pai'],['tres','Divido com mãe e pai'],['pais','Só mãe e pai (metade cada)'],['custom','Outro valor']].map(function(q){return '<button type="button" data-v="'+q[0]+'" aria-pressed="'+(q[0]===quem)+'">'+q[1]+'</button>'}).join('')+'</div></div>'+
   '<div class="two" id="gCustom" hidden><div class="f"><label for="gMae">Mãe paga (R$)</label><input id="gMae" type="number" step="0.01" value="'+(+x.mae||0)+'"></div><div class="f"><label for="gPai">Pai paga (R$)</label><input id="gPai" type="number" step="0.01" value="'+(+x.pai||0)+'"></div></div>'+
   '<div class="hint" id="gMine"></div>'+
   '<div class="foot"><button class="btn primary" type="submit">Salvar</button><button class="btn" type="button" id="gCancel">Cancelar</button>'+(isNew?'':'<button class="btn danger" type="button" id="gDel">Apagar</button>')+'</div></form></div>';
@@ -297,7 +299,7 @@ function openGasto(item,pre){
     $('gHint').textContent=n>1?n+' parcelas de '+brl(v)+' = total '+brl(v*n):'';
     $('gCustom').hidden=quem!=='custom';
     var mae=0,pai=0;
-    if(quem==='mae')mae=v;else if(quem==='pai')pai=v;else if(quem==='tres'){mae=Math.round(v/3*100)/100;pai=mae}else if(quem==='custom'){mae=+$('gMae').value||0;pai=+$('gPai').value||0}
+    if(quem==='mae')mae=v;else if(quem==='pai')pai=v;else if(quem==='tres'){mae=Math.round(v/3*100)/100;pai=mae}else if(quem==='pais'){mae=Math.round(v/2*100)/100;pai=Math.round((v-mae)*100)/100}else if(quem==='custom'){mae=+$('gMae').value||0;pai=+$('gPai').value||0}
     upd.mae=mae;upd.pai=pai;$('gMine').textContent='Minha parte: '+brl(v-mae-pai)+(mae||pai?' · Mãe '+brl(mae)+' · Pai '+brl(pai):'');
   }
   upd();
@@ -348,7 +350,7 @@ function sugere(desc){
   var n=semAcento(desc),cat='Outros';
   KW.some(function(p){if(p[0].test(n)){cat=p[1];return true}});
   var quem='eu';
-  if(ex){cat=ex.cat;if(+ex.mae>0&&+ex.pai>0)quem='tres';else if(+ex.mae>0)quem='mae';else if(+ex.pai>0)quem='pai'}
+  if(ex){cat=ex.cat;if(+ex.mae>0&&+ex.pai>0)quem=(Math.abs(mine(ex))<0.02?'pais':'tres');else if(+ex.mae>0)quem='mae';else if(+ex.pai>0)quem='pai'}
   return {cat:cat,quem:quem};
 }
 function ehDup(origem,mes,valor,usados){
@@ -361,14 +363,26 @@ function carregaPdfjs(){
   if(window.pdfjsLib)return Promise.resolve();
   return new Promise(function(ok,err){var s=document.createElement('script');s.src='pdf.min.js';s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';ok()};s.onerror=function(){err(new Error('pdfjs'))};document.head.appendChild(s)});
 }
+function montaFat(r,img){
+  var tot=r.total!=null?r.total:r.itens.filter(function(i){return i.valor>0}).reduce(function(s,i){return s+i.valor},0);
+  FAT={origem:ORIG[0],mes:r.mes||sel,estruturada:r.estruturada!==false,img:!!img,totalLido:tot,itens:r.itens.map(function(it){var s=sugere(it.desc);return {data:it.data,desc:img?it.desc:limpaDesc(it.desc),valor:it.valor,parc:it.parc,cat:s.cat,quem:s.quem,on:true,dup:false,conferir:!!img&&(it.conf<85||!it.data)}})};
+  mostraFatura();
+}
+function lerImagem(file){
+  toast('Lendo a imagem… pode levar um minuto');
+  window.OcrFatura.ler(file,function(p){toast('Lendo a imagem… '+p+'%')}).then(function(r){
+    if(!r.itens.length){toast('Não consegui ler gastos nessa imagem. Tente um print mais nítido e inteiro.');return}
+    r.estruturada=true;montaFat(r,true);
+  }).catch(function(e){toast('Não consegui abrir essa imagem. Se for foto HEIC, tire um print da tela ou envie o PDF.')});
+}
 function lerFatura(file){
+  if(/^image\//.test(file.type)||/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name)){lerImagem(file);return}
   toast('Lendo a fatura…');
   var fr=new FileReader();
   fr.onload=function(){
     carregaPdfjs().then(function(){return window.FaturaParser.parse(window.pdfjsLib,new Uint8Array(fr.result))}).then(function(r){
       if(!r.itens.length){toast('Não encontrei gastos nesse PDF. Pode ser uma foto/scan ou um formato que o app ainda não conhece.');return}
-      FAT={origem:ORIG[0],mes:r.mes||sel,estruturada:r.estruturada,itens:r.itens.map(function(it){var s=sugere(it.desc);return {data:it.data,desc:limpaDesc(it.desc),valor:it.valor,parc:it.parc,cat:s.cat,quem:s.quem,on:true,dup:false}})};
-      mostraFatura();
+      montaFat(r,false);
     }).catch(function(){toast('Não consegui ler esse PDF.')});
   };
   fr.readAsArrayBuffer(file);
@@ -381,18 +395,20 @@ function mostraFatura(first){
   var novos=FAT.itens.filter(function(i){return i.on}).length,dups=FAT.itens.filter(function(i){return i.dup}).length;
   var tot=FAT.itens.filter(function(i){return i.on}).reduce(function(s,i){return s+i.valor},0);
   var h='<div class="overlay" id="ov"><div class="sheet" role="dialog" aria-modal="true" aria-label="Conferir fatura"><h2>Conferir fatura</h2>'+
-  '<div class="hint">Li '+FAT.itens.length+' linhas. '+dups+' já estão lançadas neste mês e vêm desmarcadas. Confira, ajuste o que precisar e toque em adicionar.'+(FAT.estruturada?'':' <b>Atenção:</b> formato não reconhecido por completo, confira com cuidado.')+'</div>'+
+  '<div class="hint">Li '+FAT.itens.length+' linhas, somando <b>'+brl(FAT.totalLido)+'</b> (compare com o total da fatura).'+(FAT.img?' <b>Leitura de imagem pode errar:</b> confira valor por valor, principalmente os marcados “conferir”.':'')+' '+dups+' já estão lançadas neste mês e vêm desmarcadas. Confira, ajuste o que precisar e toque em adicionar.'+(FAT.estruturada?'':' <b>Atenção:</b> formato não reconhecido por completo, confira com cuidado.')+'</div>'+
   '<div class="two"><div class="f"><label for="fOrig">Cartão</label><select id="fOrig">'+ORIG.slice(0,2).map(function(o){return '<option'+(o===FAT.origem?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div><div class="f"><label for="fMes">Mês em que entra</label><input id="fMes" type="month" value="'+FAT.mes+'"></div></div>';
+  h+='<div class="f"><label for="fTodos">Quem paga, em todas as marcadas</label><select id="fTodos"><option value="">Escolha para aplicar…</option><option value="eu">Só eu</option><option value="mae">Mãe paga</option><option value="pai">Pai paga</option><option value="pais">Só mãe e pai (metade cada)</option><option value="tres">Divido com mãe e pai e eu</option></select><span class="hint">Depois você ainda pode mudar linha por linha.</span></div>';
   FAT.itens.forEach(function(it,i){
-    h+='<div class="box" style="padding:10px;gap:8px'+(it.dup?';opacity:.6':'')+'"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-fi="'+i+'" data-k="on"'+(it.on?' checked':'')+' style="width:22px;height:22px"> <span style="flex:1;overflow-wrap:anywhere">'+esc(it.data)+' · '+brl(it.valor)+(it.parc?' · parcela '+it.parc.k+' de '+it.parc.n:'')+'</span>'+(it.dup?'<span class="chip warn">já lançada</span>':'')+'</label>'+
+    h+='<div class="box" style="padding:10px;gap:8px'+(it.dup?';opacity:.6':'')+'"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-fi="'+i+'" data-k="on"'+(it.on?' checked':'')+' style="width:22px;height:22px"> <span style="flex:1;overflow-wrap:anywhere">'+esc(it.data)+' · '+brl(it.valor)+(it.parc?' · parcela '+it.parc.k+' de '+it.parc.n:'')+'</span>'+(it.dup?'<span class="chip warn">já lançada</span>':'')+(it.conferir?'<span class="chip warn">conferir</span>':'')+'</label>'+
     '<input class="fi" data-fi="'+i+'" data-k="desc" value="'+esc(it.desc)+'" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:42px;width:100%">'+
     '<div class="two"><select data-fi="'+i+'" data-k="cat" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:42px">'+cats.map(function(c){return '<option'+(c===it.cat?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select>'+
-    '<select data-fi="'+i+'" data-k="quem" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:42px">'+[['eu','Só eu'],['mae','Mãe paga'],['pai','Pai paga'],['tres','Divido com mãe e pai']].map(function(q){return '<option value="'+q[0]+'"'+(q[0]===it.quem?' selected':'')+'>'+q[1]+'</option>'}).join('')+'</select></div></div>';
+    '<select data-fi="'+i+'" data-k="quem" style="border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:42px">'+[['eu','Só eu'],['mae','Mãe paga'],['pai','Pai paga'],['pais','Só mãe e pai (metade cada)'],['tres','Divido com mãe e pai e eu']].map(function(q){return '<option value="'+q[0]+'"'+(q[0]===it.quem?' selected':'')+'>'+q[1]+'</option>'}).join('')+'</select></div></div>';
   });
   h+='<div class="foot"><button class="btn primary" id="fAdd"'+(novos?'':' disabled')+'>Adicionar '+novos+' ('+brl(tot)+')</button><button class="btn" id="fCancel">Cancelar</button></div></div></div>';
   var y=document.querySelector('#modal .sheet');var top=y?y.scrollTop:0;
   $('modal').innerHTML=h;var y2=document.querySelector('#modal .sheet');if(y2)y2.scrollTop=top;
   $('fCancel').onclick=function(){FAT=null;closeModal()};
+  $('fTodos').onchange=function(){var v=this.value;if(!v)return;FAT.itens.forEach(function(it){if(it.on)it.quem=v});mostraFatura(false)};
   $('fOrig').onchange=function(){FAT.origem=this.value;mostraFatura()};
   $('fMes').onchange=function(){if(this.value){FAT.mes=this.value;mostraFatura()}};
   $('ov').querySelectorAll('[data-fi]').forEach(function(el){el.addEventListener('change',function(){
@@ -402,7 +418,7 @@ function mostraFatura(first){
     var novosL=[],base=Date.now();
     FAT.itens.forEach(function(it,i){if(!it.on)return;
       var v=it.valor,mae=0,pai=0;
-      if(it.quem==='mae')mae=v;else if(it.quem==='pai')pai=v;else if(it.quem==='tres'){mae=Math.round(v/3*100)/100;pai=mae}
+      if(it.quem==='mae')mae=v;else if(it.quem==='pai')pai=v;else if(it.quem==='tres'){mae=Math.round(v/3*100)/100;pai=mae}else if(it.quem==='pais'){mae=Math.round(v/2*100)/100;pai=Math.round((v-mae)*100)/100}
       var n=it.parc?Math.max(1,it.parc.n-it.parc.k+1):1;
       novosL.push({id:'l'+(base+i).toString(36),mes:FAT.mes,origem:FAT.origem,desc:it.desc.trim()||'Compra',cat:it.cat,valor:v,n:n,mae:mae,pai:pai})});
     save(function(d){novosL.forEach(function(l){d.lancamentos.push(l)})},novosL.length+' gastos adicionados');FAT=null;
@@ -431,6 +447,9 @@ $('view').addEventListener('click',function(e){
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closeModal()});
 
 load();render();
+try{var ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  var standalone=window.navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+  if(ios&&!standalone&&!localStorage.getItem('iosTipOk')){$('iosTip').hidden=false;$('iosOk').onclick=function(){$('iosTip').hidden=true;try{localStorage.setItem('iosTipOk','1')}catch(e){}}}}catch(e){}
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
 })();
