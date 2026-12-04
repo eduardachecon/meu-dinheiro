@@ -133,7 +133,7 @@ td.neg{color:var(--bad)} td.pos{color:var(--good)}
 (function(){
 var MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 var ORIG=['Santander','Banco do Brasil','Nubank','Pix e Débito'];
-var FIRST='2025-01',LAST='2027-12',KEY='meudinheiro:v1',VERSAO='9 (4 dez 2026: aba Carro, foto de nota, print do Santander, tema claro)';
+var FIRST='2025-01',LAST='2027-12',KEY='meudinheiro:v1',VERSAO='10 (4 dez 2026: corrige edição de lançamentos)';
 var D=null, sel=(function(){var n=new Date(),m=n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2);return m<'2025-01'?'2025-01':m>'2027-12'?'2027-12':m})(), tab='gastos';
 var $=function(id){return document.getElementById(id)};
 function idx(m){var p=m.split('-');return (+p[0])*12+(+p[1]-1)}
@@ -611,7 +611,7 @@ $('view').addEventListener('click',function(e){
   var cd=e.target.closest('[data-cid]');if(cd){var pp=carroCfg().pagamentos.find(function(p){return p.id===cd.dataset.cid});if(pp)openPagCarro(pp);return}
   var ad=e.target.closest('[data-add]');if(ad){openGasto(null,ad.dataset.add);return}
   var pg=e.target.closest('[data-pg]');if(pg){var k=sel+':'+pg.dataset.pg,was=pago(pg.dataset.pg,sel);save(function(d){d.pagos=d.pagos||{};if(was)delete d.pagos[k];else d.pagos[k]=true},was?'Desmarcado':'Marcado como pago');return}
-  var tb=e.target.closest('[data-tema]');if(tb){document.documentElement.setAttribute('data-tema',tb.dataset.tema);try{localStorage.setItem('meudinheiro:tema',tb.dataset.tema)}catch(x){}render();return}
+  var tb=e.target.closest('button[data-tema]');if(tb){document.documentElement.setAttribute('data-tema',tb.dataset.tema);try{localStorage.setItem('meudinheiro:tema',tb.dataset.tema)}catch(x){}render();return}
   if(e.target.closest('#bExp')){exportar();return}
   if(e.target.closest('#bImp')){$('file').click();return}
   if(e.target.closest('#bReset')){if(confirm('Apagar TUDO o que está no app? Faça um backup antes.')){D=JSON.parse(JSON.stringify(window.SEED));persist(D);render();toast('Tudo apagado')}return}
